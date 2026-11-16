@@ -46,4 +46,4 @@ oculon-app = "oculon.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-oculon = ["data/*", "maps/*"]
+oculon = ["data/*", "maps/*", "web/*.html", "web/assets/*"]

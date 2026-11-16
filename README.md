@@ -36,6 +36,12 @@ An interactive, multi-dataset spatial-temporal hotspot forecasting service and *
 
 ## 🌟 Features
 
+### Model collection and first-visit navigator
+
+The opening dashboard now provides a replayable first-visit guide and a spacious model gallery. Select original multigram, learned multigram, hurdle NB, decay + city total, Gaussian state space, or unified state space to inspect what changed and compare dataset-specific benchmark results. The last two models are research evidence only; four existing production engines are available for forecast requests. Gains and regressions are both shown, with sources and evaluation context.
+
+The Python service opens this dashboard at `/`; advanced Gradio tools are at `/tools/`. Direct map links also include a quick guide. Rebuild the static portal with `python scripts/build_pages_site.py`. See [dashboard development and verification](docs/dashboard.md) for the shared source layout and checks.
+
 1. **4 Monitored Datasets with Independent Timelines**:
    - 🔵 **Missing Persons**: Police station proxy coordinates.
    - 🟣 **Unidentified Dead Bodies**: Police station proxy coordinates.

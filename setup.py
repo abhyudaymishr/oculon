@@ -21,7 +21,7 @@ setup(
         "pandas>=2.0.0",
     ],
     package_data={
-        "oculon": ["data/*", "maps/*"],
+        "oculon": ["data/*", "maps/*", "web/*.html", "web/assets/*"],
     },
     entry_points={
         "console_scripts": [

@@ -68,7 +68,11 @@ MAPS_DIR = REPO_ROOT / "app" if (REPO_ROOT / "app").exists() else REPO_ROOT / "m
 EVENT_CSV_PATHS = {
     "missing_persons": _resolve_data_file("missing_persons_events.csv", "processed"),
     "unidentified_bodies": _resolve_data_file("unidentified_bodies_events.csv", "processed"),
+    "stolen_vehicles_metro": _resolve_data_file("stolen_vehicles_metro_events.csv", "processed"),
+    "stolen_vehicles_pin": _resolve_data_file("stolen_vehicles_pin_events.csv", "processed"),
 }
+FORECAST_MODES = {"forecast": "live_model_forecast", "backtest_checkpoint": "backtest_out_of_sample",
+                  "retrospective_in_sample": "retrospective_in_sample"}
 CATALOGUE_PATHS = {
     "police": _resolve_data_file("police_unit_catalogue.json", "reference"),
     "metro": _resolve_data_file("metro_unit_catalogue.json", "reference"),
@@ -80,6 +84,98 @@ USE_REMOTE_HF = os.environ.get("USE_REMOTE_HF", "0").lower() in ("1", "true", "y
 
 _COMPLETE_STORE: Optional[Dict[str, Any]] = None
 _CATALOGUES_CACHE: Dict[str, List[Dict[str, Any]]] = {}
+_MODEL_CONFIG: Optional[Dict[str, Any]] = None
+
+
+def load_model_config() -> Dict[str, Any]:
+    """model_config.json (cached); holds the learned multigram parameters."""
+    global _MODEL_CONFIG
+    if _MODEL_CONFIG is None:
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                _MODEL_CONFIG = json.load(f)
+        except Exception:
+            _MODEL_CONFIG = {}
+    return _MODEL_CONFIG
+
+
+def learned_parameters(dataset_key: str) -> Optional[Dict[str, Any]]:
+    """Learned multigram parameters for 'missing_persons', 'unidentified_bodies',
+    'stolen_vehicles_metro' or 'stolen_vehicles_pin' (None if not published)."""
+    block = load_model_config().get("learned_multigram", {}).get("datasets", {}).get(dataset_key)
+    if not block:
+        return None
+    return {k: block[k] for k in ("base_weight", "ngram_weights", "lidstone_strength", "seasonal_share", "recent_window")}
+
+
+def learned_parameters_for_month(dataset_key: str, target_month: str, horizon_one: bool = True):
+    """(parameters, mode, warnings) for the learned multigram at `target_month`.
+
+    * a dated checkpoint (parameters fitted only on months before the target, from the
+      nested rolling-origin run) is used for back-test months -> 'backtest_checkpoint';
+    * otherwise the production parameters; when they were fitted on months that include
+      the target or later, the output is an in-sample reconstruction ->
+      'retrospective_in_sample'; else 'forecast'."""
+    block = load_model_config().get("learned_multigram", {}).get("datasets", {}).get(dataset_key)
+    if not block:
+        return None, "forecast", []
+    keys = ("base_weight", "ngram_weights", "lidstone_strength", "seasonal_share", "recent_window")
+    cps = block.get("checkpoints") or {}
+    if horizon_one and target_month in cps:
+        return {k: cps[target_month][k] for k in keys}, "backtest_checkpoint", []
+    params = {k: block[k] for k in keys}
+    fitted = str(block.get("fitted_on_months", ""))
+    last = fitted.split("..")[-1] if ".." in fitted else None
+    if last and target_month <= last:
+        return params, "retrospective_in_sample", [
+            f"multigram parameters were fitted on {fitted}, which includes the target month or later; "
+            "this is an in-sample reconstruction, not a forecast"]
+    return params, "forecast", []
+
+
+def ranking_model_for(dataset_key: str) -> str:
+    """Model that ranks the published hotspots for a dataset ('exp_decay', 'hurdle_nb' or 'learned_multigram')."""
+    return load_model_config().get("ranking_model", {}).get("datasets", {}).get(dataset_key, "learned_multigram")
+
+
+def count_model_coefficients(dataset_key: str) -> Optional[Dict[str, Any]]:
+    """Hurdle negative-binomial coefficients exported by count_model_nb.py (None if not published)."""
+    block = load_model_config().get("count_model", {}).get("datasets", {}).get(dataset_key) or {}
+    return block.get("coefficients")
+
+
+def share_model_block(dataset_key: str) -> Optional[Dict[str, Any]]:
+    """exp_decay share model + city-total count model exported by export_share_model.py (None if not published)."""
+    return load_model_config().get("share_model", {}).get("datasets", {}).get(dataset_key)
+
+
+def _share_scorer():
+    try:
+        from . import share_scorer as ss
+    except ImportError:
+        try:
+            import share_scorer as ss
+        except ImportError:
+            ss = None
+    return ss
+
+
+COUNT_VARIANT_LABELS = {
+    "total_x_exp_decay": "city total x exp_decay shares (Dirichlet-multinomial)",
+    "hurdle_total_x_exp_decay_heat": "hurdle NB city total x exp_decay shares with heat-season adjustment",
+    "hurdle_none": "hurdle negative binomial",
+}
+
+
+def _count_scorer():
+    try:
+        from . import count_scorer as cs
+    except ImportError:
+        try:
+            import count_scorer as cs
+        except ImportError:
+            cs = None
+    return cs
 
 
 def load_complete_store() -> Dict[str, Any]:
@@ -575,12 +671,22 @@ def predict_hotspots(
     spatial_method: str = "police",
     use_lgcp: bool = False,
     temper: float = 0.01,
-    as_of_date: Optional[str] = None
+    as_of_date: Optional[str] = None,
+    model: str = "auto"
 ) -> Dict[str, Any]:
     """
     Runs spatial multigram or temporal predictive model on the complete event dataset on-the-fly.
     Works for any past, current, or future month.
     User can specify top_k as any integer or 'all' to evaluate all spatial units.
+    model: "auto" (default) ranks with the published model for the dataset (model_config
+    ranking_model: exp_decay shares for every dataset since 2026-10-29, v3 paper Section VIII.B);
+    "exp_decay" forces it; "learned" the learned multigram weights; "published" the original
+    fixed weights (0.25/0.20/0.25/0.30, alpha 8, 0.6/0.4, 12k window); "hurdle_nb" the hurdle
+    negative-binomial count model.
+    Expected counts and 80% intervals come from the published count model for the dataset
+    (model_config share_model: city total x exp_decay shares; unidentified bodies use the hurdle
+    NB total with heat-season shares) or from the hurdle NB when model="hurdle_nb" or the share
+    model is unavailable. Stolen-vehicle totals carry an "unreliable" warning.
     """
     ds_key = dataset.lower().replace(" ", "_")
     if "person" in ds_key:
@@ -602,11 +708,20 @@ def predict_hotspots(
     sv_months = store.get("datasets", {}).get("stolen_vehicles", {}).get("months", {})
 
     target_month_num = int(target_month.split("-")[1])
-    cutoff = dt.date.fromisoformat(as_of_date) if as_of_date else dt.date.fromisoformat(f"{target_month}-01")
+    month_start = dt.date.fromisoformat(f"{target_month}-01")
+    cutoff = dt.date.fromisoformat(as_of_date) if as_of_date else month_start
+    if cutoff > month_start:
+        cutoff = month_start                      # never use events from the target month itself
+    method = "pin" if spatial_method.lower() == "pin" else "metro"
+    if ds_name == "stolen_vehicles":
+        cfg_key, catalogue = f"stolen_vehicles_{method}", method
+        representation = "Nearest Metro Station" if method == "metro" else "Postal PIN Centroid"
+    else:
+        cfg_key, catalogue = ds_name, "police"
+        representation = "Police Station Jurisdiction Proxy"
 
-    # For missing_persons and unidentified_bodies, load events stream
-    events_path = EVENT_CSV_PATHS.get(ds_name)
-    units_list_raw = load_catalogue("police")
+    events_path = EVENT_CSV_PATHS.get(cfg_key)
+    units_list_raw = load_catalogue(catalogue)
 
     if events_path and events_path.exists() and units_list_raw:
         units_list = [u["unit_id"] for u in units_list_raw]
@@ -623,6 +738,7 @@ def predict_hotspots(
                         "month_number": d.month,
                         "station_id": row["unit_id"]
                     })
+        history.sort(key=lambda e: (e["date"], e["station_id"]))
 
         try:
             from . import train_missing_persons_multigram as core
@@ -632,14 +748,90 @@ def predict_hotspots(
             except ImportError:
                 core = None
 
-        if core:
-            scores = core.score_distribution(history, target_month_num, units_list, use_lgcp=use_lgcp, temper=temper)
+        try:
+            from . import multigram_scorer as scorer
+        except ImportError:
+            try:
+                import multigram_scorer as scorer
+            except ImportError:
+                scorer = None
+
+        requested = str(model or "auto").lower()
+        if requested == "auto":
+            requested = {"hurdle_nb": "hurdle_nb", "exp_decay": "exp_decay"}.get(ranking_model_for(cfg_key), "learned")
+            if use_lgcp and catalogue == "police":
+                requested = "learned"                 # the LGCP base exists only for the multigram
+        pairs = [(e["date"], e["station_id"]) for e in history]
+        hist_cut = cutoff if cutoff < month_start else None
+        count_pred, count_error = None, None
+        coeffs = count_model_coefficients(cfg_key)
+        cs = _count_scorer()
+        if coeffs and cs:
+            try:
+                count_pred = cs.predict(pairs, target_month, coeffs, cutoff=hist_cut)
+            except Exception as exc:          # e.g. no complete month before an early target month
+                count_error = str(exc)
+        share_pred, share_error = None, None
+        sblock = share_model_block(cfg_key)
+        ss = _share_scorer()
+        if sblock and ss:
+            try:
+                share_pred = ss.predict(pairs, target_month, sblock, cutoff=hist_cut,
+                                        hurdle_model=coeffs if sblock.get("total_source") == "hurdle" else None)
+            except Exception as exc:
+                share_error = str(exc)
+        fallback_note = None
+        if requested == "exp_decay" and not share_pred:
+            fallback_note = ("exp_decay share model unavailable for this request" + (f": {share_error}" if share_error else "")
+                             + "; ranked with the learned multigram instead")
+            requested = "learned"
+        # counts: the published count model for the dataset, unless the hurdle NB is forced
+        if (requested == "hurdle_nb" and count_pred) or not share_pred:
+            counts, count_variant = count_pred, "hurdle_none"
         else:
-            seasonal = collections.Counter(e["station_id"] for e in history if e["month_number"] == target_month_num)
-            recent = collections.Counter(e["station_id"] for e in history[-min(len(history), 12000):])
-            base_raw = {u: 0.60 * seasonal[u] + 0.40 * recent[u] for u in units_list}
-            tot = sum(base_raw.values())
-            scores = {u: (base_raw[u] + 0.5) / (tot + 0.5 * len(units_list)) for u in units_list}
+            counts, count_variant = share_pred, sblock.get("variant", "total_x_exp_decay")
+        params, mg_mode, mg_warnings = (None, "forecast", [])
+        if requested in ("learned", "learned_multigram"):
+            params, mg_mode, mg_warnings = learned_parameters_for_month(cfg_key, target_month, cutoff == month_start)
+        if requested == "exp_decay" and share_pred:
+            scores = {u: share_pred["units"].get(u, {}).get("share", 0.0) for u in units_list}
+            lam = share_pred["info"]["parameters"].get("heat_lambda_applied") or 0.0
+            model_used = "exp_decay shares" + (f" with heat-season adjustment (lambda {lam})" if lam > 0 else "")
+            mode = share_pred["info"].get("mode", "forecast")
+            warnings = list(share_pred["info"].get("warnings", []))
+        elif requested == "hurdle_nb" and count_pred:
+            scores = {u: count_pred["units"].get(u, {}).get("share", 0.0) for u in units_list}
+            model_used = "hurdle negative binomial (count model)"
+            mode = count_pred["info"].get("mode", "forecast")
+            warnings = list(count_pred["info"].get("warnings", []))
+        else:
+            if use_lgcp and core and catalogue == "police":
+                scores = core.score_distribution(history, target_month_num, units_list, use_lgcp=True, temper=temper)
+                model_used = "multigram with LGCP base (published weights)"
+            elif scorer:
+                scores = scorer.score_distribution(history, target_month_num, units_list, **(params or scorer.PUBLISHED))
+                model_used = "multigram (learned weights)" if params else "multigram (published weights)"
+            elif core:
+                scores = core.score_distribution(history, target_month_num, units_list, use_lgcp=False, **(params or {}))
+                model_used = "multigram (learned weights)" if params else "multigram (published weights)"
+            else:
+                model_used = "seasonal/recent base only"
+                seasonal = collections.Counter(e["station_id"] for e in history if e["month_number"] == target_month_num)
+                recent = collections.Counter(e["station_id"] for e in history[-min(len(history), 12000):])
+                base_raw = {u: 0.60 * seasonal[u] + 0.40 * recent[u] for u in units_list}
+                tot = sum(base_raw.values())
+                scores = {u: (base_raw[u] + 0.5) / (tot + 0.5 * len(units_list)) for u in units_list}
+            mode = mg_mode if params else "forecast"
+            warnings = list(mg_warnings)
+        if requested == "hurdle_nb" and not count_pred:
+            warnings.append("hurdle count model unavailable for this request" + (f": {count_error}" if count_error else "")
+                            + "; ranked with the multigram instead")
+        if fallback_note:
+            warnings.append(fallback_note)
+        for w in ((counts or {}).get("info") or {}).get("warnings", []):
+            if w not in warnings:
+                warnings.append(w)
+        classification = FORECAST_MODES.get(mode, "live_model_forecast")
 
         num_units = len(units_list) if is_all else min(int(top_k), len(units_list))
         top_units = sorted(units_list, key=lambda u: -scores.get(u, 0))[:num_units]
@@ -655,18 +847,54 @@ def predict_hotspots(
                 "latitude": info.get("latitude"),
                 "longitude": info.get("longitude"),
                 "relative_multigram_score": round(scores.get(u, 0.0), 6),
-                "spatial_representation": "Police Station Jurisdiction Proxy",
-                "classification": "live_model_forecast"
+                "relative_model_score": round(scores.get(u, 0.0), 6),
+                "spatial_representation": representation,
+                "classification": classification
             })
+            if counts and u in counts["units"]:
+                cu = counts["units"][u]
+                hotspots[-1].update({"expected_count": round(cu["expected"], 2), "median_count": cu.get("median"),
+                                     "lower80": cu.get("lower80"), "upper80": cu.get("upper80"),
+                                     "p_any_event": round(cu["p_any"], 4)})
 
         entropy = -sum(scores[u] * math.log(max(scores[u], 1e-15)) for u in units_list)
         perplexity = math.exp(entropy)
         related = execute_independent_related_analysis(ds_name, target_month, top_units)
 
+        cm_params = None
+        if model_used.startswith("hurdle") and coeffs:
+            ci = count_pred["info"]
+            cm_params = {"variant": "hurdle_none", "fitted_for_month": coeffs.get("fitted_for_month"),
+                         "data_as_of": coeffs.get("data_as_of"), "horizon": ci.get("horizon"),
+                         "coefficient_horizon": ci.get("coefficient_horizon"), "mode": ci.get("mode")}
+        elif model_used.startswith("exp_decay"):
+            si = share_pred["info"]
+            cm_params = {"variant": "exp_decay", **si["parameters"], "fitted_for_month": sblock.get("fitted_for_month"),
+                         "data_as_of": sblock.get("data_as_of"), "horizon": si.get("horizon"),
+                         "parameter_horizon": si.get("parameter_horizon"), "mode": si.get("mode")}
+        count_info = None
+        if counts:
+            count_info = dict(counts["info"], variant=count_variant, variant_label=COUNT_VARIANT_LABELS.get(count_variant, count_variant))
+            if count_variant != "hurdle_none":
+                count_info["totals_reliable"] = sblock.get("totals_reliable", True)
+        elif count_error or share_error:
+            count_info = {"error": share_error or count_error}
+        ranking_name = ("exp_decay" if model_used.startswith("exp_decay") else "hurdle_nb" if model_used.startswith("hurdle")
+                        else ("learned_multigram" if params else "multigram"))
         return {
             "status": "success",
             "model": "Live Spatiotemporal Multigram Engine",
+            "model_variant": model_used,
+            "ranking_model": ranking_name,
+            "forecast_mode": mode,
+            "classification": classification,
+            "warnings": warnings or None,
+            "model_parameters": params if params and model_used.endswith("(learned weights)") else cm_params,
+            "expected_total_count": round(counts["total"], 1) if counts else None,
+            "count_model_variant": count_variant if counts else None,
+            "count_model_info": count_info,
             "dataset": ds_name,
+            "method": method if ds_name == "stolen_vehicles" else "police",
             "target_month": target_month,
             "history_cutoff_date": cutoff.isoformat(),
             "history_events_used": len(history),
@@ -680,11 +908,13 @@ def predict_hotspots(
         }
 
     elif ds_name == "stolen_vehicles" and sv_months:
-        method = "pin" if spatial_method.lower() == "pin" else "metro"
+        # No event file shipped: fall back to the stored forecast, labelled with the month it is for.
         all_m = sorted(sv_months.keys())
-        ref_m = target_month if target_month in sv_months else (all_m[-1] if all_m else "2026-10")
+        ref_m = target_month if target_month in sv_months else (all_m[-1] if all_m else None)
         m_data = sv_months.get(ref_m, {}).get("methods", {}).get(method, {})
         pts = m_data.get("forecast", []) or m_data.get("predicted", [])
+        other = ref_m != target_month
+        classification = "stored_forecast_for_other_month" if other else "stored_forecast"
 
         if is_all:
             top_slice = pts
@@ -693,6 +923,7 @@ def predict_hotspots(
 
         hotspots = []
         top_ids = []
+        forecast_model = m_data.get("forecast_model")
         for rank, pt in enumerate(top_slice, 1):
             sid = pt.get("station_id")
             top_ids.append(sid)
@@ -704,14 +935,20 @@ def predict_hotspots(
                 "latitude": pt.get("lat"),
                 "longitude": pt.get("lon"),
                 "relative_multigram_score": round(float(pt.get("score", 0)), 6),
-                "spatial_representation": "Nearest Metro Station" if method == "metro" else "Postal PIN Centroid",
-                "classification": "live_model_forecast"
+                "spatial_representation": representation,
+                "classification": classification
             })
 
         related = execute_independent_related_analysis(ds_name, target_month, top_ids)
         return {
             "status": "success",
             "model": "Stolen Vehicles Spatial Multigram",
+            "model_variant": (forecast_model or {}).get("model", "published store forecast"),
+            "model_parameters": (forecast_model or {}).get("parameters"),
+            "forecast_month_used": ref_m,
+            "classification": classification,
+            "warnings": [f"no live model or event file is available here; returning the stored forecast for {ref_m}, "
+                         f"not for {target_month}"] if other else None,
             "dataset": "stolen_vehicles",
             "target_month": target_month,
             "method": method,
@@ -1304,6 +1541,31 @@ def get_hotspot_map(map_type: str = "four_dataset_explorer", open_in_browser: bo
     }
 
 
+def _count_block_summary() -> Optional[Dict[str, Any]]:
+    """count_model block without the per-unit coefficient lists."""
+    block = load_model_config().get("count_model")
+    if not block:
+        return None
+    out = {k: v for k, v in block.items() if k != "datasets"}
+    out["datasets"] = {}
+    for k, v in block.get("datasets", {}).items():
+        c = v.get("coefficients") or {}
+        out["datasets"][k] = {**{kk: vv for kk, vv in v.items() if kk != "coefficients"},
+                              "r": c.get("r"), "features": c.get("features"), "fitted_for_month": c.get("fitted_for_month")}
+    return out
+
+
+def _share_block_summary() -> Optional[Dict[str, Any]]:
+    """share_model block without unit lists and dated checkpoints."""
+    block = load_model_config().get("share_model")
+    if not block:
+        return None
+    out = {k: v for k, v in block.items() if k != "datasets"}
+    out["datasets"] = {k: {kk: vv for kk, vv in v.items() if kk not in ("units", "checkpoints", "grids")}
+                       for k, v in block.get("datasets", {}).items()}
+    return out
+
+
 def get_model_metrics(dataset: Optional[str] = None, evaluation_type: str = "all") -> Dict[str, Any]:
     """Returns model metrics: baseline 80/20, rolling origin, oracle perplexity, and spatial comparisons."""
     baseline = load_dataset_comparison()
@@ -1322,6 +1584,11 @@ def get_model_metrics(dataset: Optional[str] = None, evaluation_type: str = "all
         "status": "success",
         "baseline_80_20": baseline.get("datasets", {}) if evaluation_type in ("all", "baseline") else None,
         "rolling_origin_forward_time": rolling if evaluation_type in ("all", "rolling") else None,
+        "learned_multigram": load_model_config().get("learned_multigram") if evaluation_type in ("all", "rolling", "learned") else None,
+        "ranking_model": load_model_config().get("ranking_model") if evaluation_type in ("all", "rolling", "learned") else None,
+        "count_model": _count_block_summary() if evaluation_type in ("all", "rolling", "learned", "count") else None,
+        "share_model": _share_block_summary() if evaluation_type in ("all", "rolling", "learned", "count") else None,
+        "evaluation_protocol": load_model_config().get("evaluation_protocol") if evaluation_type in ("all", "rolling") else None,
         "oracle_perplexity_benchmarks": oracle_perplexity_info if evaluation_type in ("all", "oracle", "rolling") else None,
         "non_spatial_exception": {
             "missing_mobiles": "Non-spatial dataset (no physical coordinates in source; temporal count process only)."
@@ -1376,6 +1643,7 @@ def list_datasets_and_months() -> Dict[str, Any]:
         "hugging_face_connection": {
             "space_url": DEFAULT_HF_SPACE_URL,
             "status": "connected",
+            "remote_mcp_http_endpoint": f"{DEFAULT_HF_SPACE_URL.rstrip('/')}/mcp",
             "remote_mcp_sse_endpoint": f"{DEFAULT_HF_SPACE_URL.rstrip('/')}/sse",
             "remote_rest_api": f"{DEFAULT_HF_SPACE_URL.rstrip('/')}/api/hotspots"
         }
@@ -1510,9 +1778,15 @@ MCP_TOOLS = [
                     "description": "Enable Log-Gaussian Cox Process spatial prior."
                 },
                 "temper": {
-                    "type": "float",
+                    "type": "number",
                     "default": 0.01,
                     "description": "Overdispersion divisor for spatial GP."
+                },
+                "model": {
+                    "type": "string",
+                    "enum": ["auto", "exp_decay", "learned", "published", "hurdle_nb"],
+                    "default": "auto",
+                    "description": "Ranking model: auto (published choice per dataset: exp_decay shares for every dataset, with a May-June heat-season adjustment for unidentified bodies), exp_decay, learned multigram, original fixed-weight multigram, or the hurdle negative-binomial count model."
                 }
             },
             "required": ["dataset", "target_month"]
@@ -1591,7 +1865,7 @@ MCP_TOOLS = [
                 },
                 "evaluation_type": {
                     "type": "string",
-                    "enum": ["all", "baseline", "rolling", "oracle"],
+                    "enum": ["all", "baseline", "rolling", "oracle", "learned", "count"],
                     "default": "all",
                     "description": "Type of metrics to return."
                 }
@@ -1707,7 +1981,8 @@ def handle_rpc_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                     top_k=args.get("top_k", "all"),
                     spatial_method=args.get("spatial_method", "police"),
                     use_lgcp=bool(args.get("use_lgcp", False)),
-                    temper=float(args.get("temper", 0.01))
+                    temper=float(args.get("temper", 0.01)),
+                    model=str(args.get("model", "auto"))
                 )
             elif tool_name == "query_dataset_analytics":
                 out = query_dataset_analytics(
