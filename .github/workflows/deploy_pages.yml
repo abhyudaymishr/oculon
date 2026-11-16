@@ -19,6 +19,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -31,23 +32,38 @@ jobs:
 
       - name: Check Deployment Token
         id: check_token
+        env:
+          TESSERACT_DEPLOY_TOKEN: ${{ secrets.TESSERACT_DEPLOY_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
-          if [ -n "${{ secrets.TESSERACT_DEPLOY_TOKEN }}" ]; then
-            echo "has_token=true" >> $GITHUB_OUTPUT
-            echo "Deployment token found in secrets.TESSERACT_DEPLOY_TOKEN."
-          elif [ -n "${{ secrets.GH_PAT }}" ]; then
-            echo "has_token=true" >> $GITHUB_OUTPUT
-            echo "Deployment token found in secrets.GH_PAT."
-          else
-            echo "has_token=false" >> $GITHUB_OUTPUT
-            echo "::warning ::No deployment token (TESSERACT_DEPLOY_TOKEN or GH_PAT) found. Please add a GitHub Personal Access Token (PAT) with repo permissions for 'tesseractthou-code' into this repository's Secrets."
-          fi
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          for name in ['TESSERACT_DEPLOY_TOKEN', 'GH_PAT']:
+              token = os.environ.get(name)
+              if not token:
+                  continue
+              request = urllib.request.Request('https://api.github.com/repos/tesseractthou-code/tessracting-oculon',
+                  headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      repository = json.load(response)
+                  if repository.get('permissions', {}).get('push'):
+                      with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                          output.write('has_token=true\ntoken_secret=' + name + '\n')
+                      print('Verified existing deployment credential:', name)
+                      break
+                  print(name + ' has no write access to the Pages repository.')
+              except urllib.error.HTTPError as error:
+                  print(name + ' could not authenticate (HTTP ' + str(error.code) + ').')
+          else:
+              raise SystemExit('A valid TESSERACT_DEPLOY_TOKEN or GH_PAT with write access to the Pages repository is required.')
+          PY
 
       - name: Deploy to Account B (tesseractthou-code/tessracting-oculon)
         if: steps.check_token.outputs.has_token == 'true'
         env:
           TARGET_REPO: "tesseractthou-code/tessracting-oculon"
-          DEPLOY_TOKEN: "${{ secrets.TESSERACT_DEPLOY_TOKEN || secrets.GH_PAT }}"
+          DEPLOY_TOKEN: "${{ secrets[steps.check_token.outputs.token_secret] }}"
         run: |
           echo "--> Initializing deployment to https://github.com/${TARGET_REPO}..."
           CLONE_DIR="$(mktemp -d)"

@@ -40,7 +40,7 @@ def sync():
             end = html.index("</script>", marker)
             prefix = re.sub(r'(// Maintained map runtime[^\n]*\n)+$', '', html[:marker])
             html = prefix + "/* oculon-map-runtime:start */\n" + runtime + "\n/* oculon-map-runtime:end */\n" + html[end:]
-        html = html.replace('</body>', fragment + '\n</body>')
+        html = re.sub(r'\s*</body>', lambda _: '\n' + fragment + '\n</body>', html, count=1)
         path.write_text(html)
     for directory in [ROOT / "hf_space/maps", ROOT / "hf_space/src/oculon/maps"]:
         directory.mkdir(parents=True, exist_ok=True)
