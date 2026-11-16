@@ -67,13 +67,28 @@ jobs:
       - name: Install Deployment Dependencies
         run: python -m pip install requests huggingface_hub
 
+      - name: Check Hugging Face Deployment Secret
+        id: check_hf
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -n "$HF_TOKEN" ]; then
+            echo "has_hf_token=true" >> $GITHUB_OUTPUT
+            echo "HF_TOKEN secret detected."
+          else
+            echo "has_hf_token=false" >> $GITHUB_OUTPUT
+            echo "::warning title=HF_TOKEN Missing::HF_TOKEN repository secret is not configured. Hugging Face Space synchronization skipped. Set HF_TOKEN in repository Settings -> Secrets and variables -> Actions to enable automatic sync to AbhyudayMishr/Oculon."
+          fi
+
       - name: Publish Validated App to Existing Hugging Face Space
+        if: steps.check_hf.outputs.has_hf_token == 'true'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python scripts/deploy_hf.py
 
       - name: Run Live CI/CD Queries on Hugging Face Space Endpoint
+        if: steps.check_hf.outputs.has_hf_token == 'true'
         env:
           TARGET_URL: ${{ github.event.inputs.target_space_url || 'https://abhyudaymishr-oculon.hf.space' }}
         run: |
@@ -94,3 +109,17 @@ jobs:
           done
           echo "Failed to verify Hugging Face Space queries within retry window."
           exit 1
+
+      - name: Hugging Face Setup Instructions (If Token Missing)
+        if: steps.check_hf.outputs.has_hf_token != 'true'
+        run: |
+          echo "=========================================================================="
+          echo "NEXT STEP TO ACTIVATE HUGGING FACE SPACE DEPLOYMENT:"
+          echo "1. On Hugging Face, generate an Access Token with 'Write' role at:"
+          echo "   https://huggingface.co/settings/tokens"
+          echo "2. In this repository ('abhyudaymishr/oculon'), go to:"
+          echo "   Settings -> Secrets and variables -> Actions -> New repository secret"
+          echo "3. Name: HF_TOKEN"
+          echo "   Value: [Paste your Hugging Face Write Token]"
+          echo "4. The Space at https://huggingface.co/spaces/AbhyudayMishr/Oculon will then sync automatically."
+          echo "=========================================================================="

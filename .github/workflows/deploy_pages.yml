@@ -10,9 +10,12 @@ concurrency:
   group: "pages-deploy-${{ github.ref }}"
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build-and-deploy-pages:
-    name: Build & Deploy to tesseractthou-code/tessracting-oculon
+    name: Build & Deploy Web Maps
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Source Repository (Account A)
@@ -30,7 +33,29 @@ jobs:
         run: |
           python scripts/build_pages_site.py
 
-      - name: Check Deployment Token
+      - name: Deploy to gh-pages branch (Host Repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Deploying static maps to gh-pages branch on ${GITHUB_REPOSITORY}..."
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          GH_PAGES_DIR="$(mktemp -d)"
+          cd "$GH_PAGES_DIR"
+          git init -b gh-pages
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          cp -R "${GITHUB_WORKSPACE}/dist_pages"/* .
+          cp "${GITHUB_WORKSPACE}/dist_pages/.nojekyll" . 2>/dev/null || touch .nojekyll
+          git add -A
+          if git diff --staged --quiet; then
+            echo "gh-pages branch is already up to date."
+          else
+            git commit -m "Deploy Oculon live web maps from ${GITHUB_SHA::7} [skip ci]"
+            git push -f origin gh-pages
+            echo "Successfully deployed to gh-pages branch on ${GITHUB_REPOSITORY}!"
+          fi
+
+      - name: Check Deployment Token for Account B Mirror
         id: check_token
         env:
           TESSERACT_DEPLOY_TOKEN: ${{ secrets.TESSERACT_DEPLOY_TOKEN }}
@@ -50,13 +75,15 @@ jobs:
                   if repository.get('permissions', {}).get('push'):
                       with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
                           output.write('has_token=true\ntoken_secret=' + name + '\n')
-                      print('Verified existing deployment credential:', name)
+                      print('Verified existing deployment credential for Account B:', name)
                       break
                   print(name + ' has no write access to the Pages repository.')
               except urllib.error.HTTPError as error:
                   print(name + ' could not authenticate (HTTP ' + str(error.code) + ').')
           else:
-              raise SystemExit('A valid TESSERACT_DEPLOY_TOKEN or GH_PAT with write access to the Pages repository is required.')
+              with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                  output.write('has_token=false\n')
+              print('::warning title=Pages Deploy Token Invalid::No valid deployment token (TESSERACT_DEPLOY_TOKEN or GH_PAT) with write access to tesseractthou-code/tessracting-oculon was found.')
           PY
 
       - name: Deploy to Account B (tesseractthou-code/tessracting-oculon)
@@ -68,7 +95,6 @@ jobs:
           echo "--> Initializing deployment to https://github.com/${TARGET_REPO}..."
           CLONE_DIR="$(mktemp -d)"
           
-          # Clone or initialize target repository
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           
@@ -82,7 +108,6 @@ jobs:
             cd - >/dev/null
           fi
           
-          # Sync dist_pages into target repo
           rm -rf "$CLONE_DIR"/*
           cp -R dist_pages/* "$CLONE_DIR/"
           cp dist_pages/.nojekyll "$CLONE_DIR/" 2>/dev/null || touch "$CLONE_DIR/.nojekyll"
@@ -98,17 +123,15 @@ jobs:
             echo "Live URL: https://tesseractthou-code.github.io/tessracting-oculon/"
           fi
 
-      - name: Manual Setup Instructions (If Token Missing)
+      - name: Account B Setup Instructions (If Token Missing/401)
         if: steps.check_token.outputs.has_token != 'true'
         run: |
           echo "=========================================================================="
-          echo "NEXT STEP TO ACTIVATE CROSS-ACCOUNT GITHUB PAGES DEPLOYMENT:"
+          echo "NEXT STEP TO ACTIVATE ACCOUNT B (tesseractthou-code) GITHUB PAGES:"
           echo "1. On GitHub account 'tesseractthou-code', generate a Personal Access Token (PAT)"
           echo "   with 'repo' scope at: https://github.com/settings/tokens"
           echo "2. In this repository ('abhyudaymishr/oculon'), go to:"
           echo "   Settings -> Secrets and variables -> Actions -> New repository secret"
           echo "3. Name: TESSERACT_DEPLOY_TOKEN"
-          echo "   Value: [Paste your Personal Access Token]"
-          echo "4. On 'tesseractthou-code/tessracting-oculon', ensure GitHub Pages is enabled:"
-          echo "   Settings -> Pages -> Source: Deploy from branch 'main' / (root)"
+          echo "   Value: [Paste your Personal Access Token with write access]"
           echo "=========================================================================="
