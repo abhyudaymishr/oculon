@@ -23,6 +23,16 @@ An interactive, multi-dataset spatial-temporal hotspot forecasting service and *
 
 ---
 
+## Reading the dashboard
+
+![Three dashboard paths connect historical reports to live rankings, saved evaluations to model scores, and published spatial layers to the map.](docs/figures/dashboard.svg)
+
+Use the **forecast API** for a fresh ranking. Check the returned model and history cutoff because the service can fall back to another engine. The **map** keeps its published layers when you switch models. A station marker represents a reporting area, not an incident address.
+
+[Explore the dashboard](https://abhyudaymishr-oculon.hf.space) · [Compare forecast horizons](#forecast-horizons) · [Dashboard implementation](docs/dashboard.md)
+
+---
+
 ## 👥 Team
 
 | Field | Value |
@@ -60,6 +70,20 @@ The Python service opens this dashboard at `/`; advanced Gradio tools are at `/t
 4. **Model Context Protocol (MCP) Server**:
    - Connect LLM agents (IBM Bob, Claude Desktop, Cursor, custom agents) over standard Streamable HTTP and SSE (`/mcp`, `/sse`, and `/messages`).
    - Query hotspots, fetch model metrics, and retrieve browser-openable map links directly into agent conversations.
+
+---
+
+## Forecast horizons
+
+How well does each model select the highest-ranked stations one, two or three months ahead? This historical evaluation covers 27 test months from May 2024 through July 2026. Each column holds the lead time constant. Each row follows one model as the lead time increases.
+
+![Fixed-k F1 for missing persons. Hurdle NB leads all four models at one, two and three months with scores of 0.6649, 0.6490 and 0.6349.](docs/figures/horizon.svg)
+
+**Hurdle NB led at all three horizons.** Its advantage over learned multigram narrowed from 0.0282 at one month to 0.0070 at three months. These results apply to missing-person reports. NB2 appears here as a benchmark comparator.
+
+Fixed-k F1 combines precision and recall for a shortlist of a fixed size. It measures overlap with observed hotspots. It does not measure how accurately the model forecasts the citywide event count.
+
+[View the ranking scores](reports/horizon_evaluation/ranking_by_horizon.csv) · [Check the evaluation window and metrics](reports/horizon_evaluation/summary.json)
 
 ---
 
