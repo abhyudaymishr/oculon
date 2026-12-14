@@ -1,0 +1,961 @@
+{
+  "schema_version": 1,
+  "evidence_as_of": "2026-11-06",
+  "default_model": "exp_decay",
+  "forecast_month": "2026-10",
+  "data_as_of": {
+    "missing_persons": "2026-09-28",
+    "unidentified_bodies": "2026-09-27",
+    "stolen_vehicles_metro": "2026-09-27",
+    "stolen_vehicles_pin": "2026-09-27"
+  },
+  "datasets": [
+    {
+      "id": "missing_persons",
+      "label": "Missing persons",
+      "api_dataset": "missing_persons",
+      "method": "police"
+    },
+    {
+      "id": "unidentified_bodies",
+      "label": "Unidentified bodies",
+      "api_dataset": "unidentified_bodies",
+      "method": "police"
+    },
+    {
+      "id": "stolen_vehicles_metro",
+      "label": "Stolen vehicles \u00b7 Metro",
+      "api_dataset": "stolen_vehicles",
+      "method": "metro"
+    },
+    {
+      "id": "stolen_vehicles_pin",
+      "label": "Stolen vehicles \u00b7 PIN",
+      "api_dataset": "stolen_vehicles",
+      "method": "pin"
+    }
+  ],
+  "models": [
+    {
+      "id": "published",
+      "name": "Original multigram",
+      "tagline": "The starting point",
+      "status": "Baseline",
+      "api_model": "published",
+      "parent": null,
+      "stage": "01",
+      "summary": "Fixed spatial n-gram weights blend local sequences, recent events and a seasonal prior.",
+      "changes": [
+        "Combines 1-, 2- and 3-location sequences.",
+        "Uses a fixed seasonal and recent-history mixture.",
+        "Preserves the original reference model for comparison."
+      ],
+      "limitation": "Fixed weights cannot adapt to a changing recording process.",
+      "evidence": {
+        "missing_persons": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "27 nested rolling-origin months, 2024-05..2026-07",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.missing_persons.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.9863,
+                "before": null,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.538,
+                "before": null,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 1.18,
+                "before": null,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "unidentified_bodies": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "11 nested rolling-origin months, 2025-10..2026-08",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.unidentified_bodies.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.7368,
+                "before": null,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.5169,
+                "before": null,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 2.095,
+                "before": null,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_metro": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.stolen_vehicles_metro.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.8889,
+                "before": null,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.5234,
+                "before": null,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 1.518,
+                "before": null,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_pin": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.stolen_vehicles_pin.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.0158,
+                "before": null,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.569,
+                "before": null,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 1.872,
+                "before": null,
+                "direction": "lower"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "learned",
+      "name": "Learned multigram",
+      "tagline": "Let the data set the weights",
+      "status": "Available",
+      "api_model": "learned",
+      "parent": "published",
+      "stage": "02",
+      "summary": "Fits the mixture weights on prior validation months instead of choosing them by hand.",
+      "changes": [
+        "Learns the base and n-gram mixture weights.",
+        "Fits concentration to allow month-to-month overdispersion.",
+        "Excludes incomplete trailing months from fitting."
+      ],
+      "limitation": "Learned transition weights are often close to zero; added complexity does not guarantee signal.",
+      "evidence": {
+        "missing_persons": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "27 nested rolling-origin months, 2024-05..2026-07",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.missing_persons.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.9434,
+                "before": 4.9863,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.5928,
+                "before": 0.538,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 0.864,
+                "before": 1.18,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "unidentified_bodies": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "11 nested rolling-origin months, 2025-10..2026-08",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.unidentified_bodies.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.6584,
+                "before": 4.7368,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.5955,
+                "before": 0.5169,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 1.913,
+                "before": 2.095,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_metro": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.stolen_vehicles_metro.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.8331,
+                "before": 3.8889,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.6449,
+                "before": 0.5234,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 1.232,
+                "before": 1.518,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_pin": {
+          "h1": {
+            "protocol": "Original versus learned weights \u00b7 rolling origin \u00b7 one-month horizon",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "source": "config/model_config.json \u00b7 learned_multigram.datasets.stolen_vehicles_pin.rolling_origin",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.9795,
+                "before": 4.0158,
+                "direction": "lower"
+              },
+              {
+                "label": "Hotspot F1",
+                "value": 0.6552,
+                "before": 0.569,
+                "direction": "higher"
+              },
+              {
+                "label": "Wasserstein distance (km)",
+                "value": 1.444,
+                "before": 1.872,
+                "direction": "lower"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "hurdle_nb",
+      "name": "Hurdle negative binomial",
+      "tagline": "From rankings to counts",
+      "status": "Available",
+      "api_model": "hurdle_nb",
+      "parent": "learned",
+      "stage": "03",
+      "summary": "Separates whether a unit records any events from how many it records when active.",
+      "changes": [
+        "Adds an occupancy model for zero versus nonzero counts.",
+        "Models positive counts with a truncated negative binomial.",
+        "Fits separate parameters for forecast horizons."
+      ],
+      "limitation": "Longer-horizon city totals can be unstable. Ranking gains vary by dataset.",
+      "evidence": {
+        "missing_persons": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "27 nested rolling-origin months, 2024-05..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.9381,
+                "before": 4.9434,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.missing_persons.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "27 nested rolling-origin months, 2024-05..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.9515,
+                "before": 4.9534,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.missing_persons.rolling_origin_evidence"
+          }
+        },
+        "unidentified_bodies": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "11 nested rolling-origin months, 2025-10..2026-08",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.6658,
+                "before": 4.6584,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.unidentified_bodies.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "11 nested rolling-origin months, 2025-10..2026-08",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.6651,
+                "before": 4.6635,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.unidentified_bodies.rolling_origin_evidence"
+          }
+        },
+        "stolen_vehicles_metro": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.8414,
+                "before": 3.8331,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_metro.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.8571,
+                "before": 3.8339,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_metro.rolling_origin_evidence"
+          }
+        },
+        "stolen_vehicles_pin": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.9849,
+                "before": 3.9795,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_pin.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.0089,
+                "before": 3.9814,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_pin.rolling_origin_evidence"
+          }
+        }
+      }
+    },
+    {
+      "id": "exp_decay",
+      "name": "Decay + city total",
+      "tagline": "A simpler, stronger spatial signal",
+      "status": "Published",
+      "api_model": "exp_decay",
+      "parent": "hurdle_nb",
+      "stage": "04",
+      "summary": "Combines recency-weighted spatial shares with a separate citywide count forecast.",
+      "changes": [
+        "Replaces transition weights with exponential recency, seasonal and long-run shares.",
+        "Separates where events are recorded from the total number recorded.",
+        "Adds a May\u2013June seasonal share adjustment for unidentified bodies."
+      ],
+      "limitation": "Heat season is a calendar proxy. Nominal 80% intervals can over-cover; counts describe registers.",
+      "evidence": {
+        "missing_persons": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "27 nested rolling-origin months, 2024-05..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.9366,
+                "before": 4.9381,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 2.6536,
+                "before": 2.6909,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.missing_persons.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "27 nested rolling-origin months, 2024-05..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.9485,
+                "before": 4.9515,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 2.7714,
+                "before": 3.0934,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.missing_persons.rolling_origin_evidence"
+          }
+        },
+        "unidentified_bodies": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "11 nested rolling-origin months, 2025-10..2026-08",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.6563,
+                "before": 4.6658,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 1.0849,
+                "before": 1.1472,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.unidentified_bodies.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "11 nested rolling-origin months, 2025-10..2026-08",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 4.6585,
+                "before": 4.6651,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 1.0947,
+                "before": 1.1584,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.unidentified_bodies.rolling_origin_evidence"
+          }
+        },
+        "stolen_vehicles_metro": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.8322,
+                "before": 3.8414,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 0.6573,
+                "before": 0.6792,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_metro.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.8337,
+                "before": 3.8571,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 0.663,
+                "before": 0.6997,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_metro.rolling_origin_evidence"
+          }
+        },
+        "stolen_vehicles_pin": {
+          "h1": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.9756,
+                "before": 3.9849,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 1.8771,
+                "before": 1.9057,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_pin.rolling_origin_evidence"
+          },
+          "h3": {
+            "protocol": "Published share/count comparison \u00b7 nested rolling origin",
+            "period": "17 nested rolling-origin months, 2025-03..2026-07",
+            "metrics": [
+              {
+                "label": "Share log loss (nats)",
+                "value": 3.9791,
+                "before": 4.0089,
+                "direction": "lower"
+              },
+              {
+                "label": "Count log score (nats)",
+                "value": 1.8954,
+                "before": 2.0025,
+                "direction": "lower"
+              }
+            ],
+            "source": "config/model_config.json \u00b7 share_model.datasets.stolen_vehicles_pin.rolling_origin_evidence"
+          }
+        }
+      }
+    },
+    {
+      "id": "gaussian",
+      "name": "Gaussian state space",
+      "tagline": "Track the changing citywide level",
+      "status": "Research",
+      "api_model": null,
+      "parent": "exp_decay",
+      "stage": "05",
+      "summary": "Uses a Kalman filter for the city total while retaining the production spatial shares.",
+      "changes": [
+        "Tracks a latent log rate through time.",
+        "Adds month length, season and calendar shock covariates.",
+        "Keeps spatial shares fixed to isolate the total-model contribution."
+      ],
+      "limitation": "Research benchmark only. Gaussian noise can react poorly to spikes and missing recording months.",
+      "evidence": {
+        "missing_persons": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 27 months",
+            "period": "2024-05 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/missing_persons_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 2.5571861905842557,
+                "before": 2.573756549704252,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.0850216891010903,
+                "before": 0.11797778806522778,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 27 months",
+            "period": "2024-05 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/missing_persons_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 2.6426085610959427,
+                "before": 2.7061141466271654,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.12260824867731858,
+                "before": 0.22203106865078157,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "unidentified_bodies": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 11 months",
+            "period": "2025-10 to 2026-08",
+            "source": "reports/revision_2026_11_06/out/unidentified_bodies_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.9621059301304175,
+                "before": 0.9732238843994373,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.1140743678476861,
+                "before": 0.19583912582759222,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 11 months",
+            "period": "2025-10 to 2026-08",
+            "source": "reports/revision_2026_11_06/out/unidentified_bodies_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.9729947365478118,
+                "before": 0.9921351119790797,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.14575872319604188,
+                "before": 0.3138160016341471,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_metro": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_metro_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.6739159375536858,
+                "before": 0.6798643009828442,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.1126443896722543,
+                "before": 0.1409043190563248,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_metro_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.6870383592154559,
+                "before": 0.6918896592680842,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.13157133947487373,
+                "before": 0.18619663678348758,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_pin": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_pin_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 1.9312547035599437,
+                "before": 1.9515648599898077,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.1125472550044978,
+                "before": 0.1409043190563248,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_pin_summary.json \u00b7 Gaussian versus production",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 1.9635570689829094,
+                "before": 1.98653397395055,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.13133002876265512,
+                "before": 0.18619663678348758,
+                "direction": "lower"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "uss",
+      "name": "Unified state space",
+      "tagline": "Make room for uncertainty",
+      "status": "Research",
+      "api_model": null,
+      "parent": "gaussian",
+      "stage": "06",
+      "summary": "A mixture of Kalman filters handles heavy-tailed level changes and count-aware observation noise.",
+      "changes": [
+        "Combines Kalman updates with particle-based non-Gaussian scales.",
+        "Uses same-day batch size in counting noise.",
+        "Keeps an optional hurdle layer; validation selected zero hurdle weight in every register."
+      ],
+      "limitation": "Not served for live inference. A design revision followed inspection of bodies test results; confirmation on the frozen holdout is still required.",
+      "evidence": {
+        "missing_persons": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 27 months",
+            "period": "2024-05 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/missing_persons_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 2.5574014733522925,
+                "before": 2.5571861905842557,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.08756107581064744,
+                "before": 0.0850216891010903,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 27 months",
+            "period": "2024-05 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/missing_persons_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 2.639941827580031,
+                "before": 2.6426085610959427,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.11697703218820926,
+                "before": 0.12260824867731858,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "unidentified_bodies": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 11 months",
+            "period": "2025-10 to 2026-08",
+            "source": "reports/revision_2026_11_06/out/unidentified_bodies_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.9606859604405747,
+                "before": 0.9621059301304175,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.09935064726927957,
+                "before": 0.1140743678476861,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 11 months",
+            "period": "2025-10 to 2026-08",
+            "source": "reports/revision_2026_11_06/out/unidentified_bodies_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.9671853860794676,
+                "before": 0.9729947365478118,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.11193050201085043,
+                "before": 0.14575872319604188,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_metro": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_metro_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.6718558104008528,
+                "before": 0.6739159375536858,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.10989240157609208,
+                "before": 0.1126443896722543,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_metro_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 0.681480917433983,
+                "before": 0.6870383592154559,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.13033333676908382,
+                "before": 0.13157133947487373,
+                "direction": "lower"
+              }
+            ]
+          }
+        },
+        "stolen_vehicles_pin": {
+          "h1": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_pin_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 1.9269223318108222,
+                "before": 1.9312547035599437,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.1099923749756863,
+                "before": 0.1125472550044978,
+                "direction": "lower"
+              }
+            ]
+          },
+          "h3": {
+            "protocol": "November 6 research rerun \u00b7 same-month comparison \u00b7 17 months",
+            "period": "2025-03 to 2026-07",
+            "source": "reports/revision_2026_11_06/out/stolen_vehicles_pin_summary.json \u00b7 USS versus Gaussian",
+            "metrics": [
+              {
+                "label": "Count log score (nats)",
+                "value": 1.948662882703451,
+                "before": 1.9635570689829094,
+                "direction": "lower"
+              },
+              {
+                "label": "Total absolute log error",
+                "value": 0.13036397262728602,
+                "before": 0.13133002876265512,
+                "direction": "lower"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "notes": [
+    "Each delta compares only the paired experiment shown. Scores across experiments are not interchangeable.",
+    "Historical test months have informed model development. These are not untouched final-test claims.",
+    "Missing mobiles has no source coordinates and is available only as a temporal layer in the map."
+  ]
+}
